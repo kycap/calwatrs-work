@@ -541,3 +541,35 @@ WHERE ANNUAL_DIVERSION_AF > 1000 * WR_APP_FACEVALUE
 ORDER BY AR_WATERRIGHTID asc, ar_annualreportyear asc;
 select * from diversion_over_1000x_facevalue
 ORDER BY AR_WATERRIGHTID asc, ar_annualreportyear asc;
+
+/* Explanation
+
+"months" is the name of a common table expression (CTE) defined by WITH months AS... Inside of CTE, VALUES AS m(month_num, month_abbr)
+gives the inline table a temporary alias, "m" and names the columns. m refers to a table of two columns with 12 rows that hold the pairing
+of numerical and abbreviated representation of the months.
+
+"unpivoted" is a CTE inside the larger WITH clause; as a result, other CTEs can be created from unpivoted. 
+CASE m.month_abbr looks at the month_abbr value of the joined rows ('JAN', 'FEB', ...) and selects that month's volume column (e.g.,
+r.AR_JANDIVERSIONVOLUME).
+In ANNUAL_REPORTS, each month is its own column, so on report has 12 columns. CROSS JOIN months m multiplies each report row into 12 rows,
+one per month, and the CASE statement puts the matching month value into one shared raw_diversion_vol columns.
+END as raw_diversion_vol: END closes the CASE; AS raw_diversion_vol names the resulting output column within unpivoted. Subsequent queries
+and CTEs can refer to raw_diversion_vol.
+
+converted is another CTE. It pulls fields from unpivoted and has unit conversion logic. The columns in coverted come from unpivoted.
+unpivoted carried over specific columns from ANNUAL_REPORTS, as well as month_num, month_abbr, and raw_diversion_vol. 
+
+annual_totals is another CTE that starts to group results into annual summaries. Grouping by ar_waterrightid and ar_annualreportyear pairs
+combinations of water right and year, creating a summary of each year on record for each water right.
+COUNT(diversion_volume_af) AS non_null_months: this ignores nulls. COUNT(column_name) counts rows where column_name has non-null values.
+Each group starts with 12 month rows (from the unpivot). If three months have NULL volume, COUNT(diversion_volume_af) returns 9 in the
+non_null_months column. This allows us to see how many months contribute to annual_diversion_af.
+
+The final SELECT pulls from annual_totals.
+exceeds_facevalue is an alias with the SELECT that contains a Boolean T/F output in converted_diversions.
+CASE works by
+1. if either annual_diversion_af or wr_app_facevalue is null, the first WHEN returns null
+2. if neither is null, and annual_diversion_af is greater than wr_app_facevalue, it returns true
+3. if both exist and annual_diversion_af is less than wr_app_facevalue, the ELSE returns false
+
+As a whole, the query uses series of CTEs (the WITH statements) to unpivot, convert, summarize, and compare reported diversions.*/
